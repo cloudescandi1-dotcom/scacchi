@@ -830,7 +830,7 @@
   }
 
   function loadProgress() {
-    try { return JSON.parse(Archivio.get(PROGRESS_KEY)) || []; } catch (err) { return []; }
+    try { const l = JSON.parse(Archivio.get(PROGRESS_KEY)); return Array.isArray(l) ? l : []; } catch (err) { return []; }
   }
 
   function markDone(index) {
@@ -1035,7 +1035,8 @@
         break;
       }
       case 'new': {
-        if ((msg.n | 0) > o.n) adopt({ n: msg.n, white: msg.white, moves: [] });
+        const nuova = Online.mergeSync(snapshot(), { n: msg.n, white: msg.white, moves: [] }, o.role === 'host');
+        if (nuova && nuova.n > o.n) adopt(nuova);
         break;
       }
       case 'full': {
@@ -1169,6 +1170,7 @@
     try {
       const data = JSON.parse(Archivio.get(SAVE_KEY));
       if (!data) return false;
+      if (data.mode === 'online' && !(data.online && Online.cleanCode(data.online.code))) return false;   // salvataggio rovinato
       const g = new Chess();
       for (const m of data.moves) if (!g.move(m)) break;
       state.game = g;
@@ -1180,7 +1182,7 @@
       state.online = null;
       if (state.mode === 'online') {
         const o = data.online;
-        state.online = { role: o.role === 'host' ? 'host' : 'guest', code: String(o.code), white: o.white || null, n: o.n | 0, resign: o.resign || null, met: !!o.met, net: 'apertura' };
+        state.online = { role: o.role === 'host' ? 'host' : 'guest', code: String(o.code), white: ['host', 'guest'].includes(o.white) ? o.white : null, n: o.n | 0, resign: ['w', 'b'].includes(o.resign) ? o.resign : null, met: !!o.met, net: 'apertura' };
         if (state.online.resign) state.over = resignOver(state.online.resign);
       }
       return true;

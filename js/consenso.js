@@ -4,7 +4,12 @@
   'use strict';
   // Niente incorniciamento da altri siti (questo file è il primo a essere caricato)
   if (root.top !== root.self) {
-    try { root.top.location = root.self.location.href; } catch (e) { document.documentElement.innerHTML = ''; }
+    // Prima si svuota e si ferma la pagina, POI si prova a portare la finestra intera sul sito: cosi' resta
+    // vuota anche se la pagina che incornicia blocca o ignora lo spostamento (sandbox, risposta 204...).
+    document.documentElement.innerHTML = '';
+    root.stop();
+    try { root.top.location = root.self.location.href; } catch (e) { /* non permesso: la cornice resta vuota */ }
+    throw new Error('incorniciata');
   }
   const CHIAVE = 'scacchi-consenso';
   const mem = {};
@@ -32,7 +37,9 @@
         localStorage.setItem(CHIAVE, 'si');
         for (const k in mem) localStorage.setItem(k, mem[k]);
       } else {
-        localStorage.clear();
+        // solo le cose di Scacchi: gli altri siti di Impresa Gigi stanno sullo stesso indirizzo e
+        // condividono questa memoria (localStorage.clear() cancellava anche l'account di Guerra degli Dei)
+        for (const k of Object.keys(localStorage)) if (/^(scacchi-|account-scacchi)/.test(k)) localStorage.removeItem(k);
         localStorage.setItem(CHIAVE, 'no');
       }
     } catch (e) { /* memoria non disponibile */ }

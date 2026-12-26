@@ -16,7 +16,8 @@
 
   function newCode() {
     let s = '';
-    for (let i = 0; i < 6; i++) s += LETTERS[Math.floor(Math.random() * LETTERS.length)];
+    const a = root.crypto.getRandomValues(new Uint8Array(6));   // casuale sicuro: il codice non si indovina
+    for (const x of a) s += LETTERS[x % LETTERS.length];   // 256 e' multiplo di 32: nessuna lettera e' favorita
     return s;
   }
 
@@ -30,16 +31,35 @@
   // Chi ha la partita "più avanti" vince: si tiene la lista di mosse più lunga,
   // purché sia la continuazione dell'altra. A parità di numero di partita decide l'host.
   // local/remote: { n: numero partita, moves: [...], white: 'host'|'guest' }
+  // I dati arrivano dal telefono dell'altro: si accetta solo cio' che l'altro puo' davvero aver fatto,
+  // cioe' UNA mossa sua in piu' oppure la SUA resa. Non puo' muovere, arrendersi o riscrivere la partita per noi.
+  const CASA = /^[a-h][1-8]$/;
+  function valida(r) {
+    return !!r && typeof r === 'object' && Number.isInteger(r.n) && r.n >= 1 && r.n <= 1e6 &&
+      (r.white === 'host' || r.white === 'guest') && (r.over == null || r.over === 'w' || r.over === 'b') &&
+      Array.isArray(r.moves) && r.moves.length <= 1200 &&
+      r.moves.every((m) => !!m && typeof m === 'object' && CASA.test(m.from) && CASA.test(m.to) &&
+        (m.promotion == null || ['q', 'r', 'b', 'n'].includes(m.promotion)));
+  }
   function mergeSync(local, remote, iAmHost) {
-    if (!remote || !Array.isArray(remote.moves)) return null;
-    if ((remote.n | 0) > (local.n | 0)) return remote;
-    if ((remote.n | 0) < (local.n | 0)) return null;
+    if (!valida(remote)) return null;
+    const suo = (remote.white === 'host') === !!iAmHost ? 'b' : 'w';   // il colore dell'altro
+    const soloSue = (da) => remote.moves.length === da || (remote.moves.length === da + 1 && (da % 2 ? 'b' : 'w') === suo);
+    if (remote.n < (local.n | 0)) return null;
+    if (remote.n > (local.n | 0)) {
+      if (!(local.n | 0)) return remote;             // entro (o rientro) adesso: prendo la partita com'e'
+      return soloSue(0) && (!remote.over || remote.over === suo) ? remote : null;   // rivincita appena cominciata
+    }
+    if (local.white && remote.white !== local.white) return null;   // i colori non si cambiano a partita in corso
+    if (remote.over && remote.over !== suo) return null;
     const same = (a, b) => a.from === b.from && a.to === b.to && (a.promotion || null) === (b.promotion || null);
     const shorter = remote.moves.length < local.moves.length ? remote.moves : local.moves;
     const longer = shorter === remote.moves ? local.moves : remote.moves;
     const prefix = shorter.every((m, i) => same(m, longer[i]));
-    if (prefix) return remote.moves.length > local.moves.length || remote.over && !local.over ? remote : null;
-    return iAmHost ? null : remote; // storie diverse (non dovrebbe succedere): comanda l'host
+    if (!prefix) return null;                        // storie diverse: ognuno tiene la sua, nessuno la riscrive all'altro
+    if (local.over) return null;
+    if (remote.moves.length > local.moves.length) return soloSue(local.moves.length) ? remote : null;
+    return remote.over && remote.moves.length === local.moves.length ? remote : null;
   }
 
   let sb = null, ch = null, role = null, code = null, cb = {}, timer = null, closed = true, here = false, gen = 0;
@@ -53,7 +73,7 @@
 
   function client() {
     if (!sb && root.supabase && root.supabase.createClient) {
-      sb = root.supabase.createClient(URL, KEY, { auth: { persistSession: !root.Archivio || root.Archivio.ok(), autoRefreshToken: true, storageKey: 'account-scacchi' } });
+      sb = root.supabase.createClient(URL, KEY, { auth: { persistSession: !root.Archivio || root.Archivio.ok(), autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'account-scacchi' } });
     }
     return sb;
   }
